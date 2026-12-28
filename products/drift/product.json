@@ -1,0 +1,17 @@
+{
+  "id": "drift",
+  "name": "FENIX Drift",
+  "aliases": [
+    "silica beads",
+    "desiccant tray",
+    "vented lid"
+  ],
+  "purpose": "Vented tray that holds silica bead desiccant.",
+  "source": {
+    "status": "pending-import",
+    "leads": [],
+    "files": []
+  },
+  "revisions": [],
+  "related": []
+}

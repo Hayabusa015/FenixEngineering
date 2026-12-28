@@ -1,0 +1,20 @@
+{
+  "id": "glide",
+  "name": "FENIX Glide",
+  "aliases": [
+    "drawer slide",
+    "rail",
+    "stop key",
+    "miniature test"
+  ],
+  "purpose": "Printed drawer slide with rails and removable stop keys.",
+  "source": {
+    "status": "pending-import",
+    "leads": [
+      "FENIX_Glide_Guide.pdf"
+    ],
+    "files": []
+  },
+  "revisions": [],
+  "related": []
+}

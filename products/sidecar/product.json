@@ -1,0 +1,17 @@
+{
+  "id": "sidecar",
+  "name": "FENIX Sidecar",
+  "aliases": [
+    "printer tools",
+    "tool organizer",
+    "tool bins"
+  ],
+  "purpose": "Organizer with bins for printer tools.",
+  "source": {
+    "status": "pending-import",
+    "leads": [],
+    "files": []
+  },
+  "revisions": [],
+  "related": []
+}

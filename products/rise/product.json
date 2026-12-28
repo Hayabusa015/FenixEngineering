@@ -1,0 +1,19 @@
+{
+  "id": "rise",
+  "name": "FENIX Rise",
+  "aliases": [
+    "filament clip container",
+    "clip holder",
+    "clip storage"
+  ],
+  "purpose": "Holder that stores and organizes Talon clips.",
+  "source": {
+    "status": "pending-import",
+    "leads": [],
+    "files": []
+  },
+  "revisions": [],
+  "related": [
+    "talon"
+  ]
+}

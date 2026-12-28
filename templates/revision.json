@@ -1,0 +1,23 @@
+{
+  "product": "example-id",
+  "id": "r1",
+  "date": "2026-01-01",
+  "based_on": null,
+  "change": "First prototype.",
+  "files": [],
+  "brand_exceptions": [],
+  "digital_review": {
+    "status": "unchecked",
+    "checks": []
+  },
+  "physical_test": {
+    "status": "untested",
+    "reports": []
+  },
+  "decision": {
+    "status": "pending",
+    "date": null,
+    "scope": null,
+    "statement": null
+  }
+}

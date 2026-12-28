@@ -1,0 +1,17 @@
+{
+  "id": "example-id",
+  "name": "FENIX Example",
+  "aliases": [
+    "everyday phrase"
+  ],
+  "purpose": "One short sentence.",
+  "source": {
+    "status": "not-started",
+    "leads": [],
+    "files": []
+  },
+  "revisions": [
+    "r1"
+  ],
+  "related": []
+}

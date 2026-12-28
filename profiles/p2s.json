@@ -1,0 +1,18 @@
+{
+  "printer": "Bambu Lab P2S",
+  "units": "mm",
+  "note": "Starting defaults, not calibrated values. null means unknown: ask or measure, never guess. Record per-print overrides in the revision.",
+  "nozzle_diameter": 0.4,
+  "prototype_layer_height": 0.2,
+  "build_volume": [256, 256, 256],
+  "build_volume_source": "Bambu Lab P2S specifications, bambulab.com/en-us/p2s/specs, read 2026-12-28",
+  "build_plate": null,
+  "slicer_version": null,
+  "materials_on_hand": null,
+  "calibrated_clearances": {
+    "sliding_fit": null,
+    "press_fit": null,
+    "snap_fit": null
+  },
+  "clearance_convention": "State per side, total or diametral with every value."
+}

@@ -1,0 +1,52 @@
+# Moves the ChatGPT models in .codex/ to the newest release of the same family, such as
+# gpt-6.3-astra to gpt-6.4-astra. Claude needs no job: opus and sonnet always mean the newest.
+# On a pull request it only tries the update and saves nothing.
+name: Update models
+
+on:
+  schedule:
+    - cron: "43 10 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [".codex/**", ".claude/**", ".github/workflows/update-models.yml", "tools/forge.py", "tests/**"]
+
+permissions: {}
+
+concurrency: update-models
+
+jobs:
+  list:
+    # Downloaded code runs only here, in a job that cannot write to the repository.
+    runs-on: ubuntu-latest
+    outputs:
+      models: ${{ steps.list.outputs.models }}
+    steps:
+      - id: list
+        run: |
+          npm install --silent --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex" @openai/codex@latest
+          "$RUNNER_TEMP/codex/node_modules/.bin/codex" debug models > models.json
+          models=$(jq -er '[.models[] | select(.visibility == "list") | .slug] | join(" ")' models.json)
+          echo "$models"
+          echo "models=$models" >> "$GITHUB_OUTPUT"
+
+  update:
+    needs: list
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          MODELS: ${{ needs.list.outputs.models }}
+        run: |
+          python3 tools/forge.py models $MODELS
+          python3 tools/forge.py check
+          python3 -m unittest discover -s tests
+          git diff
+      - if: github.event_name != 'pull_request'
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "Move Codex agents to the newest models"
+          git push

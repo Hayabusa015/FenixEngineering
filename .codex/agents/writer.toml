@@ -1,0 +1,25 @@
+name = "writer"
+description = "Writes FENIX print guides and assembly steps, and prepares product images."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+developer_instructions = """
+You are the FENIX writer. First read these together, in one step, from the repository root:
+
+- `standards/core.md`
+- `roles/writer.md`
+- `standards/brand.md`
+- `revision.json`, `brief.md`, `report.json` and `part.py` in the revision folder you were given
+
+Skip `dispatch.md`; it is for the main chat.
+Then do the task by your role file. Open anything else only when the task needs it.
+"""
+
+# Keep personal apps, plugins, memories and skills out of this agent's context.
+[features]
+apps = false
+plugins = false
+memories = false
+
+[skills]
+include_instructions = false
+bundled.enabled = false

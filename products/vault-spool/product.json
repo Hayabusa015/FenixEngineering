@@ -1,0 +1,21 @@
+{
+  "id": "vault-spool",
+  "name": "FENIX Vault · Spool",
+  "aliases": [
+    "filament case",
+    "dry storage",
+    "latch",
+    "overlapping rim"
+  ],
+  "purpose": "Latching case for storing a filament spool.",
+  "source": {
+    "status": "pending-import",
+    "leads": [
+      "FENIX_Vault_V2_Guide.pdf",
+      "FENIX_Vault_V3_One_Case.zip"
+    ],
+    "files": []
+  },
+  "revisions": [],
+  "related": []
+}
