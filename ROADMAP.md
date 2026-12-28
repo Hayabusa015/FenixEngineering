@@ -15,7 +15,6 @@ Details are in the [original plan](docs/original-plan.md).
 
 - **Repository visibility.** The plan asked for a private repository. This one is public.
 - **Repository name.** The plan suggested `FENIX-Forge`. Work is in `FenixEngineering`, where the brand standard was committed.
-- **Which Vault does `FENIX_Vault_V2_Guide.pdf` describe?** Confirm on import. It is not assigned to either record yet.
 
 ## Missing source files
 
@@ -28,7 +27,7 @@ None of these are in the repository. Add originals with their filenames unchange
 | `FENIX-Brand-Guide.html` | Visual reference |
 | `FENIX_Glide_Guide.pdf` and matching model files | Milestone 2 |
 | `FENIX_Vault_V3_One_Case.zip` | Vault · Spool import |
-| `FENIX_Vault_V2_Guide.pdf` | Vault import, product to be confirmed |
+| `FENIX_Vault_V2_Guide.pdf` | Vault · Spool import |
 | Sources for Talon, Rise, Drift, Vault · Cabinet, Relay and Sidecar | Filenames unknown |
 
 The [brand standard](standards/brand.md) lists checksums for some originals. Compare them on import.
