@@ -1,15 +1,22 @@
-"""FENIX Forge: find products, build the catalog and validate records.
+"""FENIX Forge: find products, keep their records, and validate the repository.
 
 Standard library only. Run from anywhere:
     python tools/forge.py find "filament clip"
+    python tools/forge.py new glide g2 --change "Wider rail gap."
+    python tools/forge.py review glide g2 --by "Reviewer agent" --brand passed "Signature is clear"
+    python tools/forge.py printed glide g2 failed --setup "PETG, 0.2 mm" --saw "Left rail binds"
+    python tools/forge.py decide glide g2 approved --scope prototype --said "Print it"
     python tools/forge.py catalog
     python tools/forge.py check
+    python tools/forge.py models gpt-6.3-astra gpt-6.2-sol
+Add --help after a command for its options.
 """
 
 import argparse
 import datetime
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -28,11 +35,14 @@ APPROVAL_SCOPE = {"prototype", "reuse"}
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9.-]*")
 
 ENTRY_FILES = ("CLAUDE.md", "AGENTS.md")
-ENTRY_TARGETS = ("standards/core.md", "dispatch.md")
+CORE_STANDARD = "standards/core.md"
 BRAND_STANDARD = "standards/brand.md"
-# These roles only route and record. Every other role, including any added
-# later, must link to the brand standard.
-BRAND_EXEMPT_ROLES = {"director", "archivist"}
+ENTRY_TARGETS = (CORE_STANDARD, "dispatch.md")
+# Claude family names always mean the newest release. Codex has no such names, so its files
+# hold an exact ID that the `models` command moves forward.
+CLAUDE_FAMILIES = {"fable", "opus", "sonnet", "haiku"}
+CODEX_MODEL = re.compile(r"gpt-(\d+(?:\.\d+)*)-([a-z]+)")
+CODEX_PIN = re.compile(r'^(model\s*=\s*")([^"]*)(")', re.M)
 
 STOP_WORDS = set(
     "a an and any are can change do does edit find for from get have help i in is it "
@@ -91,7 +101,9 @@ def evidence(revision):
     label = decision["status"]
     if label == "approved":
         label += f" for {decision['scope']}"
-    return (f"digital {revision['digital_review']['status']}, "
+    review = revision["digital_review"]
+    pending = sum(check["result"] == "pending" for check in review["checks"])
+    return (f"digital {review['status']}{f' with {pending} pending' if pending else ''}, "
             f"physical {revision['physical_test']['status']}, decision {label}")
 
 
@@ -270,6 +282,159 @@ def command_catalog(root):
     return 0
 
 
+# --- Record ----------------------------------------------------------------
+
+def save_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def settled(record):
+    """A printed or decided revision keeps its files, because the evidence is about those files."""
+    revision = read_json(record)
+    return bool(revision["physical_test"]["reports"]) or revision["decision"]["status"] != "pending"
+
+
+def add_files(record, rebuilt=False):
+    """List what is in a revision folder. A part script also counts as the product's source."""
+    folder, revision = record.parent, read_json(record)
+    made = f"{revision['product']}-{revision['id']}"                 # cad.py names its files like this
+    revision["files"] = [f for f in revision["files"] if (folder / f).exists() or not f.startswith(made)]
+    if rebuilt and revision["digital_review"]["status"] == "passed":
+        revision["digital_review"]["status"] = "unchecked"
+        print("The part changed after its digital review. It needs the reviewer again.")
+    revision["files"] += sorted(p.name for p in folder.iterdir() if p.is_file() and p != record
+                                and p.name not in revision["files"] and not p.name.startswith("."))
+    save_json(record, revision)
+    path, script = folder.parent.parent / "product.json", f"revisions/{folder.name}/part.py"
+    product = read_json(path)
+    source = product["source"]
+    if (folder / "part.py").is_file() and script not in source["files"]:
+        source["files"].append(script)
+        if source["status"] == "not-started":
+            source["status"] = "available"
+        save_json(path, product)
+
+
+def refuse(errors):
+    if errors:
+        raise RecordError("; ".join(errors))
+
+
+def command_new(root, args):
+    path = root / "products" / args.product / "product.json"
+    if path.is_file():
+        product = read_json(path)
+        if product["source"]["status"] == "pending-import":
+            raise RecordError(f"the original files of {args.product} are not here yet. Import them, "
+                              "or give a separate design its own ID")
+    elif args.name and args.purpose and args.alias:
+        product = dict(read_json(root / "templates/product.json"), id=args.product, name=args.name,
+                       purpose=args.purpose, aliases=args.alias, revisions=[])
+    else:
+        raise RecordError("a new product needs --name, --purpose and at least one --alias")
+    if args.revision in product["revisions"]:
+        raise RecordError(f"{args.product} already has a revision {args.revision}")
+    earlier = product["revisions"][-1:]
+    product["revisions"] = product["revisions"] + [args.revision]
+    record = revision_path(path, args.revision)
+    revision = dict(read_json(root / "templates/revision.json"), product=args.product, id=args.revision,
+                    date=args.date, based_on=earlier[0] if earlier else None, change=args.change)
+    refuse([] if is_id(args.revision) else ["the revision needs lowercase letters, digits, dots or hyphens"])
+    refuse(product_errors(product, path, root) + revision_errors(revision, record, product, root))
+    save_json(path, product)
+    save_json(record, revision)
+    print(f"Created {record.parent.relative_to(root).as_posix()}/revision.json")
+    script = path.parent / "revisions" / earlier[0] / "part.py" if earlier else None
+    if script and script.is_file():
+        shutil.copyfile(script, record.parent / "part.py")
+        add_files(record)
+        print(f"Copied part.py from {earlier[0]}. Edit the copy.")
+    return command_catalog(root)
+
+
+def command_review(root, args, revision):
+    """Replace the digital review, or only its guide checks. The status follows from the checks."""
+    mark = "Guide: " if args.guide else ""
+    kept = [c for c in revision["digital_review"]["checks"] if mark and not c["check"].startswith(mark)]
+    revision["brand_exceptions"] += [e for e in args.exception if e not in revision["brand_exceptions"]]
+    checks = [{"role": role, "check": mark + text, "result": result, "reviewer": args.by}
+              for role, given in (("brand-review", args.brand), ("quality-review", args.quality))
+              for result, text in given]
+    for item in checks:
+        if item["result"] == "not-applicable":
+            item["note"] = item["check"]
+    checks = kept + checks
+    failed = any(item["result"] == "failed" for item in checks)
+    revision["digital_review"] = {
+        "status": "failed" if failed else "passed" if reviewed(checks) else "unchecked",
+        "checks": checks}
+
+
+def command_printed(root, args, revision):
+    test = revision["physical_test"]
+    test["reports"].append({"date": args.date, "revision": args.revision, "setup": args.setup,
+                            "observations": args.saw, "result": args.result})
+    results = {item["result"] for item in test["reports"]}
+    test["status"] = results.pop() if len(results) == 1 else "mixed"
+    if revision["decision"].get("scope") == "reuse" and test["status"] != "passed":
+        earlier = revision["decision"]
+        revision["decision"] = {"status": "pending", "date": None, "scope": None, "statement":
+                                f"Withdrawn by a later print. Was approved for reuse on {earlier['date']}: "
+                                f"{earlier['statement']}"}
+        print("The approval for reuse no longer holds. Ask Matt to decide again.")
+
+
+def command_decide(root, args, revision):
+    revision["decision"] = {"status": args.decision, "date": args.date, "scope": args.scope,
+                            "statement": args.said}
+
+
+def change_revision(root, args, change):
+    path = root / "products" / args.product / "product.json"
+    product, record = read_json(path), revision_path(path, args.revision)
+    revision = read_json(record)
+    change(root, args, revision)
+    refuse(revision_errors(revision, record, product, root))
+    save_json(record, revision)
+    add_files(record)
+    print(f"{args.product} {args.revision}: {evidence(revision)}")
+    return command_catalog(root)
+
+
+# --- Models ----------------------------------------------------------------
+
+def version(match):
+    return tuple(int(part) for part in match[1].split("."))
+
+
+def command_models(root, listed):
+    """Move each Codex model to the newest listed version of its own family."""
+    newest = {}
+    for match in filter(None, map(CODEX_MODEL.fullmatch, listed)):
+        if match[2] not in newest or version(match) > version(newest[match[2]]):
+            newest[match[2]] = match
+    errors = []
+    for path in codex_files(root):
+        name, text = path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")
+        for _, model, _ in CODEX_PIN.findall(text):
+            current = CODEX_MODEL.fullmatch(model)
+            best = newest.get(current[2]) if current else None
+            if not best:
+                errors.append(f"{name}: no model from the family of '{model}' is listed")
+            elif version(best) > version(current):
+                text = text.replace(f'"{model}"', f'"{best[0]}"')
+                with path.open("w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(text)
+                print(f"{name}: {model} -> {best[0]}")
+            else:
+                print(f"{name}: {model} is the newest")
+    for error in errors:
+        print(f"ERROR    {error}")
+    return 1 if errors else 0
+
+
 # --- Check -----------------------------------------------------------------
 
 def is_text(value):
@@ -314,6 +479,11 @@ def status_errors(record, field, allowed):
     return []
 
 
+def reviewed(checks):
+    """Both kinds of review were done. Checks still pending are shown beside the status."""
+    return {"brand-review", "quality-review"} <= {c["role"] for c in checks if c["result"] == "passed"}
+
+
 def digital_errors(review):
     checks = review.get("checks")
     if not isinstance(checks, list):
@@ -333,12 +503,9 @@ def digital_errors(review):
         errors.append("digital review claims failed without a failed check")
     if status != "failed" and "failed" in results:
         errors.append(f"digital review claims {status} but records a failed check")
-    if status == "passed":
-        if "passed" not in results or "pending" in results:
-            errors.append("digital review claims passed without completed, passing checks")
-        if not any(item["role"] == "brand-review" for item in checks):
-            errors.append("digital review claims passed without a brand-review check "
-                          f"against {BRAND_STANDARD}")
+    if status == "passed" and not reviewed(checks):
+        errors.append("digital review claims passed without a passed quality-review check and a "
+                      f"passed brand-review check against {BRAND_STANDARD}")
     return errors
 
 
@@ -515,9 +682,10 @@ def check_guidance(root):
         if not path.is_file():
             errors.append(f"{name}: missing assistant entry file")
             continue
+        lines = path.read_text(encoding="utf-8").splitlines()
         for target in ENTRY_TARGETS:
-            if (root / target).resolve() not in links(path):
-                errors.append(f"{name}: must link to {target}")
+            if f"@{target}" not in lines or not (root / target).is_file():
+                errors.append(f"{name}: needs the line @{target}")
 
     brand = (root / BRAND_STANDARD).resolve()
     if not brand.is_file():
@@ -532,7 +700,7 @@ def check_guidance(root):
     for role in roles:
         if role.resolve() not in routed:
             errors.append(f"roles/{role.name}: not listed in dispatch.md")
-        if role.stem not in BRAND_EXEMPT_ROLES and brand not in links(role):
+        if brand not in links(role):
             errors.append(f"roles/{role.name}: must link to {BRAND_STANDARD}")
 
     for path in sorted(root.rglob("*.md")):
@@ -545,13 +713,46 @@ def check_guidance(root):
     return errors
 
 
+def codex_files(root):
+    return sorted((root / ".codex").rglob("*.toml"))
+
+
+def check_agents(root):
+    """Each agent role exists for both assistants, reads its files and follows new models."""
+    errors = []
+    for role in sorted(p.stem for p in (root / "roles").glob("*.md")):
+        for name in (f".claude/agents/{role}.md", f".codex/agents/{role}.toml"):
+            path = root / name
+            if not path.is_file():
+                errors.append(f"{name}: missing agent")
+                continue
+            text = path.read_text(encoding="utf-8")
+            errors += [f"{name}: must send the agent to {target}"
+                       for target in (CORE_STANDARD, BRAND_STANDARD, f"roles/{role}.md")
+                       if target not in text]
+    for path in sorted((root / ".claude/agents").glob("*.md")):
+        model = re.search(r"^model:\s*(\S+)\s*$", path.read_text(encoding="utf-8"), re.M)
+        if not model or model[1] not in CLAUDE_FAMILIES:
+            errors.append(f"{path.relative_to(root).as_posix()}: model must be a family name "
+                          f"({', '.join(sorted(CLAUDE_FAMILIES))}), so it follows new releases")
+    settings = root / ".claude/settings.json"
+    if not settings.is_file() or read_json(settings).get("model") not in CLAUDE_FAMILIES:
+        errors.append(".claude/settings.json: model must be a family name")
+    for path in codex_files(root):
+        pins = CODEX_PIN.findall(path.read_text(encoding="utf-8"))
+        if len(pins) != 1 or not CODEX_MODEL.fullmatch(pins[0][1]):
+            errors.append(f"{path.relative_to(root).as_posix()}: needs one model such as "
+                          "gpt-6.3-astra")
+    return errors
+
+
 def command_check(root):
     errors = check_products(root)
     if not errors:
         catalog = root / "CATALOG.md"
         if not catalog.is_file() or catalog.read_text(encoding="utf-8") != render_catalog(root):
             errors.append("CATALOG.md: stale; run python tools/forge.py catalog")
-    errors += check_guidance(root)
+    errors += check_guidance(root) + check_agents(root)
     notes = []
     if not errors:
         for _, product, _ in load_products(root):
@@ -575,23 +776,67 @@ def main(argv=None, root=ROOT):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    today = datetime.date.today().isoformat()
     parser = argparse.ArgumentParser(description="FENIX Forge records")
     commands = parser.add_subparsers(dest="command", required=True)
     find = commands.add_parser("find", help="search products by everyday words")
     find.add_argument("query", nargs="+")
-    commands.add_parser("catalog", help="regenerate CATALOG.md")
+
+    def revision_command(name, text):
+        command = commands.add_parser(name, help=text, description=text)
+        command.add_argument("product")
+        command.add_argument("revision")
+        command.add_argument("--date", default=today, help="YYYY-MM-DD, default today")
+        return command
+
+    new = revision_command("new", "start a revision, and the product if it is new")
+    new.add_argument("--change", required=True, help="one sentence: what is different")
+    new.add_argument("--name", help="new product only, for example 'FENIX Glide'")
+    new.add_argument("--purpose", help="new product only, one short sentence")
+    new.add_argument("--alias", action="append", help="new product only, an everyday phrase; repeat")
+    review = revision_command("review", "record every check of a part, replacing its last review")
+    review.add_argument("--guide", action="store_true",
+                        help="the checks are about a guide or image; keep the part's checks")
+    review.add_argument("--by", required=True, help="who reviewed")
+    for name in ("--brand", "--quality"):
+        review.add_argument(name, nargs=2, action="append", default=[], metavar=("RESULT", "CHECK"),
+                            help="passed, failed, pending or not-applicable, then the check; repeat")
+    review.add_argument("--exception", action="append", default=[],
+                        help="a brand exception and its reason; repeat")
+    printed = revision_command("printed", "add a print report")
+    printed.add_argument("result", choices=sorted(PHYSICAL_STATUS - {"untested"}))
+    printed.add_argument("--setup", required=True, help="part, material and settings")
+    printed.add_argument("--saw", required=True, help="Matt's observations, in Matt's words")
+    decide = revision_command("decide", "record Matt's decision")
+    decide.add_argument("decision", choices=sorted(DECISION_STATUS - {"pending"}))
+    decide.add_argument("--scope", choices=sorted(APPROVAL_SCOPE), help="for an approval")
+    decide.add_argument("--said", required=True, help="Matt's words")
+
+    commands.add_parser("catalog", help="regenerate CATALOG.md after editing records by hand")
     commands.add_parser("check", help="validate the repository without changing it")
+    models = commands.add_parser("models", help="move Codex models to the newest of the given IDs")
+    models.add_argument("listed", nargs="+", metavar="ID")
+
     args = parser.parse_args(argv)
     if args.command == "catalog":
         return command_catalog(root)
     if args.command == "check":
         return command_check(root)
+    if args.command == "models":
+        return command_models(root, args.listed)
     try:
-        return command_find(root, " ".join(args.query))
-    except (RecordError, KeyError, TypeError) as exc:
-        print(f"A product record is damaged ({exc}). Run: python tools/forge.py check",
-              file=sys.stderr)
-        return 2
+        if args.command == "find":
+            return command_find(root, " ".join(args.query))
+        if args.command == "new":
+            return command_new(root, args)
+        return change_revision(root, args, {"review": command_review, "printed": command_printed,
+                                            "decide": command_decide}[args.command])
+    except RecordError as exc:
+        print(f"Not saved: {exc}." if args.command != "find" else
+              f"A product record is damaged ({exc}). Run: python tools/forge.py check", file=sys.stderr)
+    except (KeyError, TypeError) as exc:
+        print(f"A product record is damaged ({exc}). Run: python tools/forge.py check", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

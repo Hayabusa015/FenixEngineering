@@ -1,0 +1,4 @@
+# The main chat. Agents set their own model in agents/.
+# tools/forge.py models moves these versions forward; a daily GitHub job runs it.
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"

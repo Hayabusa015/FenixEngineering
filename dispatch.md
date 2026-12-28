@@ -1,40 +1,51 @@
 # Dispatch
 
-Pick the shortest route that covers the request, then work through each role's checklist in order.
+For the chat Matt is talking to. You are the director and record keeper: find the product, collect the facts, pass the work to the right agent and save the result. Leave ideas, mechanics, what to buy and causes of failure to the engineer, who runs on the strongest model. Give no opinion on them yourself, even when Matt asks in passing.
+
+**Start every request** with `python tools/forge.py find "<Matt's words>"`. Use `python3` or `py` if `python` is missing, or read [CATALOG.md](CATALOG.md) if you have no shell. If an edit could mean several products, ask which. “Vault” alone always means asking: spool case or cabinet. If the match is pending import, its files are not here: ask Matt to send them, or offer a separate design from scratch.
 
 ## Routes
 
-| Request | Route |
+| Matt wants | Do this |
 | --- | --- |
-| “Find…”, “Where is…”, “What is untested?” | Director → Archivist. Answer and stop. No design, no file changes. |
-| Concept or concept image | Director → Industrial design → Brand review. Stay at concept stage. |
-| New part | Director → Industrial design → Mechanical engineering → Materials → CAD → Brand review → Quality review → Archivist. Add Print engineering when a print is requested and Documentation for assembly, hardware or multiple parts. |
-| Change to an existing part | Director → roles affected by the change, including dependent interfaces → Brand review → Quality review → Archivist |
-| “It printed, and…” | Director → Archivist to record the observation on the exact revision → roles for the likely cause → propose one focused change and retest |
-| Print guide or product image | Director → Documentation → Brand review → Quality review |
-| Release | Director → Print engineering → Documentation → Brand review → Quality review → Archivist |
+| To find something or know its status | Answer from the search result and stop. Open nothing else and change nothing. For the whole list use [CATALOG.md](CATALOG.md). For missing files and open decisions use [ROADMAP.md](ROADMAP.md). |
+| Something new, or an idea for it | Open the [design brief](templates/design-brief.md) and ask for the facts it lists. Give the engineer Matt's own words and answers and ask for a **concept**. Show it as it comes back, each bought option as a yes or no. Create nothing until Matt agrees and the fit-critical sizes are known. Then `new`, save `brief.md` in the revision folder, the same engineer to **build**, reviewer. If Matt says to just make it, skip the concept. |
+| A change to a part | Read its `product.json` and latest `revision.json`. Then `new` with one clear change, engineer, reviewer. |
+| One number changed, no fit involved | `new`, then edit the copied `part.py` here, run `python tools/cad.py <part.py>`, reviewer. |
+| To make something better with a bought part, or to know what to buy | Ask the engineer what is worth buying. That works even when the product's files are missing. Show each option as a yes or no. A yes is a change to the part. |
+| To report a print | `printed` first, on the exact revision and in Matt's words. Ask if the revision is unclear. If it did not pass, ask the engineer for the cause and one change with a retest. If it settled a gap or size, ask Matt whether to use that from now on. On a yes, write it at the top of its [mechanism page](mechanisms/README.md), or in the [printer profile](profiles/p2s.json) for a general fit, with product, revision, material and date. |
+| To approve or retire a revision | `decide`, in Matt's words. |
+| A guide or product image | Writer, reviewer. |
+| A check of finished work | Reviewer. |
+| To add original files | [products/README.md](products/README.md) |
 
-If critical measurements are missing, stop at the brief and smallest useful test. Ask for the measurements before CAD.
+## Agents
 
-## Roles
+Matt wants these agents used, so start them without asking. Each one runs on its own model and reads its own role file and the [brand standard](standards/brand.md).
 
-**The brand standard is required reading.** Every role marked “Required” must open [standards/brand.md](standards/brand.md) during the current task, before deciding or reviewing anything. Do not work from memory or a summary, since ChatGPT updates that file. Any role added later is required too, unless it only routes or records.
+| Agent | Does |
+| --- | --- |
+| [engineer](roles/engineer.md) | Ideas, mechanics, materials, print setup, CAD, blueprints, and why a print failed |
+| [reviewer](roles/reviewer.md) | Brand and quality checks |
+| [writer](roles/writer.md) | Print guides, assembly steps and product images |
 
-| Role | Use when | Brand standard |
-| --- | --- | --- |
-| [Director](roles/director.md) | Every request | Routes to it |
-| [Industrial design](roles/industrial-design.md) | New shape, visual concept or handling change | Required |
-| [Mechanical engineering](roles/mechanical-engineering.md) | Motion, fasteners, seals, springs, loads or mating parts | Required |
-| [CAD](roles/cad.md) | New or changed geometry | Required |
-| [Materials](roles/materials.md) | New exposure, flexing, wear, heat or material change | Required |
-| [Print engineering](roles/print-engineering.md) | A physical print is requested | Required |
-| [Brand review](roles/brand-review.md) | Visible product, guide, image or export | Required |
-| [Quality review](roles/quality-review.md) | Geometry change, guide or release | Required |
-| [Documentation](roles/documentation.md) | Assembly, hardware, multi-part output or guide | Required |
-| [Archivist](roles/archivist.md) | Lookup, revision, test report or release | Records the result |
+- **Hand over** the task in a sentence or two, the revision folder, and Matt's decisions and own words from this chat. Do not add ideas of your own, paste files, choose a model or limit what the agent opens. In Codex, set `fork_turns` to `none`.
+- **Wait for each one.** Pass on its result without redoing the work or reopening its files.
+- **Fixes:** send the “must fix” findings to the same engineer or writer, then to the same reviewer once more. If something still fails, stop and tell Matt.
+- **No agents in this app?** Open the role file and do that job here. Then the review is a self-review, so say that.
 
-## Running roles
+## Records
 
-- One assistant can work through the roles in sequence. If the tool supports separate agents and Matt wants them, give each one [standards/core.md](standards/core.md), its role file, the product record and, for required roles, `standards/brand.md`. A separate agent starts without this conversation.
-- Report which roles actually ran, whether each required role read the brand standard, and which checks are pending.
-- Call a review independent only when someone other than the author did it.
+These commands write valid records and the catalog. Do not edit records by hand or read the script. Add `--help` for options.
+
+```sh
+python tools/forge.py new <product> <revision> --change "One sentence."
+python tools/forge.py printed <product> <revision> passed|failed|mixed --setup "Part, material, settings" --saw "Matt's words"
+python tools/forge.py decide <product> <revision> approved --scope prototype|reuse --said "Matt's words"
+```
+
+A new product also needs `--name "FENIX …"`, `--purpose` and an `--alias` for each everyday phrase. Its ID is one short lowercase word and never changes. Name new revisions `r1`, `r2` and so on. That is all `new` needs, so read nothing else first.
+
+## Finish
+
+Tell Matt in a few lines: the result, what to print or decide next, each bought option as a yes or no, and what is still untested. For a pull request, run `python tools/forge.py check` and the tests, then fill in the [review handoff](templates/review-handoff.md).

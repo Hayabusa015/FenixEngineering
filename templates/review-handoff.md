@@ -6,7 +6,7 @@
 - **Commands run and actual results:**
 - **Manual checks completed:**
 - **Checks still pending:**
-- **Roles run, and whether each required role read the [brand standard](../standards/brand.md):**
-- **Missing assets or measurements:**
+- **Agents run, and who reviewed whose work:**
+- **Missing files or measurements:**
 - **Decisions needed from Matt:**
-- **Specific request for ChatGPT/Codex, including any brand standard questions:**
+- **Specific request for ChatGPT/Codex, including any [brand standard](../standards/brand.md) questions:**

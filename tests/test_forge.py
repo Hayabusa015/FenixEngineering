@@ -65,7 +65,7 @@ class Fixture(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "repo"
-        shutil.copytree(ROOT, self.root, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        shutil.copytree(ROOT, self.root, ignore=shutil.ignore_patterns(".git", "__pycache__", ".venv*"))
         shutil.rmtree(self.root / "products")
         (self.root / "products").mkdir()
         shutil.copy(ROOT / "products/README.md", self.root / "products/README.md")
@@ -178,16 +178,16 @@ class Fixture(unittest.TestCase):
         checks = [{"role": "quality-review", "check": "Dimensions", "result": "passed",
                    "reviewer": "Example"}]
         self.edit(self.revision_path, digital_review={"status": "passed", "checks": checks})
-        self.assert_fails("without a brand-review check")
+        self.assert_fails("passed brand-review check")
         checks.append(dict(checks[0], role="brand-review"))
         self.edit(self.revision_path, digital_review={"status": "passed", "checks": checks})
         self.assertEqual(run(self.root, "catalog")[0], 0)
         checks[1]["result"] = "pending"
         self.edit(self.revision_path, digital_review={"status": "passed", "checks": checks})
-        self.assert_fails("without completed, passing checks")
+        self.assert_fails("passed brand-review check")
 
     def test_design_and_review_roles_must_use_brand_standard(self):
-        for name in ("industrial-design", "cad", "quality-review", "future-role"):
+        for name in ("engineer", "reviewer", "writer", "future-role"):
             with self.subTest(role=name):
                 path = self.root / f"roles/{name}.md"
                 original = path.read_bytes() if path.exists() else None
@@ -198,7 +198,91 @@ class Fixture(unittest.TestCase):
     def test_missing_brand_standard_and_broken_entry(self):
         (self.root / "standards/brand.md").unlink()
         (self.root / "AGENTS.md").write_text("# Empty\n", encoding="utf-8")
-        self.assert_fails("missing brand standard", "AGENTS.md: must link to dispatch.md")
+        self.assert_fails("missing brand standard", "AGENTS.md: needs the line @dispatch.md")
+
+    def test_agents_exist_on_both_sides_and_follow_new_models(self):
+        claude = self.root / ".claude/agents/engineer.md"
+        text = claude.read_text(encoding="utf-8")
+        claude.write_text(text.replace("model: opus", "model: claude-opus-9"), encoding="utf-8")
+        (self.root / ".codex/agents/writer.toml").unlink()
+        (self.root / ".codex/config.toml").write_text('model = "gpt-latest"\n', encoding="utf-8")
+        self.assert_fails(".claude/agents/engineer.md: model must be a family name",
+                          ".codex/agents/writer.toml: missing agent",
+                          ".codex/config.toml: needs one model such as")
+
+    def test_codex_models_move_forward_within_their_family(self):
+        def pinned():
+            return {p.stem: forge.CODEX_PIN.search(p.read_text(encoding="utf-8"))[2]
+                    for p in forge.codex_files(self.root)}
+
+        listed = ["gpt-9-astra", "gpt-9.10-sol", "gpt-9.9-sol", "gpt-99-other", "gpt-99-sol;rm"]
+        code, output = run(self.root, "models", *listed)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(pinned(), {"engineer": "gpt-9-astra", "reviewer": "gpt-9.10-sol",
+                                    "writer": "gpt-9.10-sol", "config": "gpt-9.10-sol"})
+        self.assertEqual(run(self.root, "models", "gpt-8-astra", "gpt-8-sol")[0], 0)
+        self.assertEqual(pinned()["engineer"], "gpt-9-astra")      # never moves back
+        code, output = run(self.root, "models", "gpt-10-sol")
+        self.assertEqual(code, 1)
+        self.assertIn("engineer.toml: no model from the family", output)
+
+    def test_a_revision_from_idea_to_reuse(self):
+        def ok(*args):
+            code, output = run(self.root, *args)
+            self.assertEqual(code, 0, output)
+            return output
+
+        part = ("clip", "r1")
+        ok("new", *part, "--name", "FENIX Clip", "--purpose", "Synthetic.", "--alias", "test clip",
+           "--change", "First prototype.")
+        folder = self.root / "products/clip/revisions/r1"
+        (folder / "part.py").write_text("PARTS = {}\n", encoding="utf-8")
+        checked = ("review", *part, "--by", "Test", "--quality", "passed", "Fits")
+        self.assertIn("digital unchecked", ok(*checked))            # no brand check yet
+        self.assertIn("digital unchecked", ok(*checked, "--brand", "pending", "Slicer paths"))
+        self.assertIn("digital failed", ok(*checked, "--brand", "failed", "Mirrored signature"))
+        self.assertIn("digital passed with 1 pending", ok(
+            *checked, "--brand", "passed", "Name", "--brand", "pending", "Slicer paths",
+            "--exception", "No signature: part too small"))
+        # A guide is reviewed on top of the part, and can fail the revision.
+        guide = ("review", *part, "--by", "Test", "--guide", "--quality")
+        self.assertIn("digital failed", ok(*guide, "failed", "Wrong screw count"))
+        self.assertIn("digital passed with 1 pending", ok(*guide, "passed", "Matches the drawings"))
+        self.assertIn("Latest: r1 (digital passed with 1 pending", ok("find", "test clip"))
+        code, output = run(self.root, "decide", *part, "approved", "--scope", "reuse", "--said", "Yes")
+        self.assertEqual(code, 2)
+        self.assertIn("reuse needs a passed physical test", output)
+        ok("decide", *part, "approved", "--scope", "prototype", "--said", "Print it")
+        self.assertIn("physical passed", ok("printed", *part, "passed", "--setup", "PETG", "--saw", "Holds"))
+        self.assertIn("approved for reuse", ok("decide", *part, "approved", "--scope", "reuse", "--said", "Yes"))
+        ok("check")
+        # A later failure is always saved, and it withdraws the approval for reuse.
+        self.assertIn("physical mixed, decision pending",
+                      ok("printed", *part, "failed", "--setup", "PETG", "--saw", "Broke"))
+
+        self.assertIn("Copied part.py from r1", ok("new", "clip", "r2", "--change", "Thicker arm."))
+        second = json.loads((self.root / "products/clip/revisions/r2/revision.json").read_text(encoding="utf-8"))
+        self.assertEqual((second["based_on"], second["physical_test"]["status"], second["files"]),
+                         ("r1", "untested", ["part.py"]))
+        first = json.loads((folder / "revision.json").read_text(encoding="utf-8"))
+        self.assertEqual(first["files"], ["part.py"])
+        self.assertIn("Was approved for reuse", first["decision"]["statement"])
+        self.assertEqual([c["check"] for c in first["digital_review"]["checks"]],
+                         ["Name", "Slicer paths", "Fits", "Guide: Matches the drawings"])
+        self.assertEqual(first["brand_exceptions"], ["No signature: part too small"])
+        ok("check")
+
+    def test_new_refuses_uninspected_imports_and_repeats(self):
+        self.edit(self.product_path, revisions=[], source={"status": "pending-import", "leads": [], "files": []})
+        shutil.rmtree(self.revision_path.parent.parent)
+        before = self.snapshot()
+        for args, reason in ((("example-id", "r1"), "original files of example-id are not here"),
+                             (("other", "r1"), "needs --name"),
+                             (("other", "R 1", "--name", "N", "--purpose", "P", "--alias", "a"), "lowercase")):
+            code, output = run(self.root, "new", *args, "--change", "Test")
+            self.assertEqual(code, 2, output)
+            self.assertIn(reason, output)
+        self.assertEqual(self.snapshot(), before)
 
 
 class EntryFiles(unittest.TestCase):
