@@ -1,0 +1,17 @@
+{
+  "id": "vault-cabinet",
+  "name": "FENIX Vault · Cabinet",
+  "aliases": [
+    "medicine cabinet",
+    "bottle drawer",
+    "shelf fit gauge"
+  ],
+  "purpose": "Medicine cabinet prototype with bottle drawers and a shelf fit gauge.",
+  "source": {
+    "status": "pending-import",
+    "leads": [],
+    "files": []
+  },
+  "revisions": [],
+  "related": []
+}

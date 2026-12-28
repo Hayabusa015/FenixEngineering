@@ -1,0 +1,17 @@
+{
+  "id": "relay",
+  "name": "FENIX Relay",
+  "aliases": [
+    "test tube rack",
+    "lab drawer",
+    "tube lane"
+  ],
+  "purpose": "Test tube rack with lanes for a lab drawer.",
+  "source": {
+    "status": "pending-import",
+    "leads": [],
+    "files": []
+  },
+  "revisions": [],
+  "related": []
+}

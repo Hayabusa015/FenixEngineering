@@ -1,0 +1,19 @@
+{
+  "id": "talon",
+  "name": "FENIX Talon",
+  "aliases": [
+    "filament clip",
+    "spool clip",
+    "slim clip"
+  ],
+  "purpose": "Clips that hold loose filament on a spool.",
+  "source": {
+    "status": "pending-import",
+    "leads": [],
+    "files": []
+  },
+  "revisions": [],
+  "related": [
+    "rise"
+  ]
+}
