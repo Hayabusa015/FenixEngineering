@@ -13,8 +13,11 @@ Details are in the [original plan](docs/original-plan.md).
 
 ## Open decisions for Matt
 
-- **Repository visibility.** The plan asked for a private repository. This one is public.
 - **Repository name.** The plan suggested `FENIX-Forge`. Work is in `FenixEngineering`, where the brand standard was committed.
+
+## Decided
+
+- **Repository visibility (2026-12-28).** Public is fine for now. Matt may make it private if the project develops further.
 
 ## Missing source files
 
